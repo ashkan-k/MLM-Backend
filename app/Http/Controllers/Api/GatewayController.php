@@ -10,8 +10,10 @@ use App\Models\ProductSale;
 use App\Models\RepresentativeReferral;
 use App\Models\User;
 use App\Services\Authorization\PermissionService;
+use App\Services\Commission\CommissionRuleResolver;
 use App\Services\Gateway\GatewayReviewService;
 use App\Services\Gateway\GatewaySaleService;
+use App\Support\Money;
 use App\Support\ProductCatalog;
 use Illuminate\Http\Request;
 
@@ -504,6 +506,12 @@ class GatewayController extends Controller
     private function attachRepresentativeReferrers(iterable $sales): void
     {
         $sales = collect($sales);
+        $referrerRate = app(CommissionRuleResolver::class)->resolve('representative_referrer', now());
+        $referrerRate = $referrerRate ? Money::normalize((string) $referrerRate->percent) : '0.000';
+        foreach ($sales as $sale) {
+            $sale->setAttribute('referrer_rate_percent', $referrerRate);
+        }
+
         $repUserIds = $sales
             ->flatMap(fn ($sale) => $sale->representatives->pluck('user_id'))
             ->filter()

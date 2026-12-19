@@ -71,6 +71,8 @@ class GatewayReferrerDisplayTest extends TestCase
         $detail = $this->withToken($this->superToken)->getJson("/api/gateway-sales/{$saleId}")->assertOk();
         $this->assertSame($this->referrer->id, $detail->json('representatives.0.referred_by.0.user_id'));
         $this->assertSame($this->referrer->id, (int) $detail->json('referrers.0.user_id'));
+        $this->assertEquals(2, (float) $row['referrer_rate_percent']);
+        $this->assertEquals(2, (float) $detail->json('referrer_rate_percent'));
     }
 
     /** Scenario 2: representative with no referral record (e.g. placed manually) has no referrer. */
