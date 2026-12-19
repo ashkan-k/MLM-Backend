@@ -7,6 +7,7 @@ use App\Models\Commission;
 use App\Models\Gateway;
 use App\Models\GatewaySale;
 use App\Models\ProductSale;
+use App\Models\RepresentativeReferral;
 use App\Models\User;
 use App\Services\Authorization\PermissionService;
 use App\Services\Gateway\GatewayReviewService;
@@ -79,6 +80,7 @@ class GatewayController extends Controller
 
             return $sale;
         });
+        $this->attachRepresentativeReferrers($sales->getCollection());
 
         return response()->json($sales);
     }
@@ -142,6 +144,7 @@ class GatewayController extends Controller
 
             return $sale;
         });
+        $this->attachRepresentativeReferrers($sales->getCollection());
 
         return response()->json($sales);
     }
@@ -351,6 +354,7 @@ class GatewayController extends Controller
         $sale->setAttribute('product_code', 'GATEWAY');
         $sale->setAttribute('product_label', ProductCatalog::label('gateway_profit'));
         $sale->setAttribute('sale_kind', 'gateway');
+        $this->attachRepresentativeReferrers([$sale]);
 
         return response()->json($sale);
     }
@@ -395,7 +399,14 @@ class GatewayController extends Controller
             'managers.*.commission_percent' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        return response()->json($sales->updateParties($sale, $data));
+        $updated = $sales->updateParties($sale, $data);
+        $updated->setAttribute('product_type', 'gateway_profit');
+        $updated->setAttribute('product_code', 'GATEWAY');
+        $updated->setAttribute('product_label', ProductCatalog::label('gateway_profit'));
+        $updated->setAttribute('sale_kind', 'gateway');
+        $this->attachRepresentativeReferrers([$updated]);
+
+        return response()->json($updated);
     }
 
     public function commissions(Request $request)
@@ -484,6 +495,58 @@ class GatewayController extends Controller
         return response()->json($page);
     }
 
+    /**
+     * Tag each representative row with who referred that representative (from representative_referrals,
+     * honoring split referral share members) so the UI can draw the referrer under the right rep.
+     *
+     * @param  iterable<GatewaySale|ProductSale>  $sales
+     */
+    private function attachRepresentativeReferrers(iterable $sales): void
+    {
+        $sales = collect($sales);
+        $repUserIds = $sales
+            ->flatMap(fn ($sale) => $sale->representatives->pluck('user_id'))
+            ->filter()
+            ->unique()
+            ->values();
+        if ($repUserIds->isEmpty()) {
+            return;
+        }
+
+        $referrals = RepresentativeReferral::query()
+            ->with(['referrer:id,name,mobile', 'shareMembers.user:id,name,mobile'])
+            ->whereIn('referred_user_id', $repUserIds)
+            ->get()
+            ->keyBy('referred_user_id');
+
+        foreach ($sales as $sale) {
+            foreach ($sale->representatives as $rep) {
+                $referral = $referrals->get($rep->user_id);
+                $rows = [];
+                if ($referral) {
+                    if ($referral->shareMembers->isNotEmpty()) {
+                        foreach ($referral->shareMembers as $member) {
+                            $rows[] = [
+                                'user_id' => (int) $member->user_id,
+                                'name' => $member->user?->name,
+                                'mobile' => $member->user?->mobile,
+                                'share_percent' => (string) $member->share_percent,
+                            ];
+                        }
+                    } elseif ($referral->referrer) {
+                        $rows[] = [
+                            'user_id' => (int) $referral->referrer_user_id,
+                            'name' => $referral->referrer->name,
+                            'mobile' => $referral->referrer->mobile,
+                            'share_percent' => '100.000',
+                        ];
+                    }
+                }
+                $rep->setAttribute('referred_by', $rows);
+            }
+        }
+    }
+
     private function assertCanView(User $user, GatewaySale $sale): void
     {
         if ($user->isSuperuser() || $user->hasRole('senior_manager')) {
@@ -550,7 +613,8 @@ class GatewayController extends Controller
                     ->orWhere('product_code', 'like', $term)
                     ->orWhere('product_type', 'like', $term);
             }
-            $q->orWhereHas('representatives.user', fn ($u) => $u->where('name', 'like', $term)->orWhere('mobile', 'like', $term));
+            $q->orWhereHas('representatives.user', fn ($u) => $u->where('name', 'like', $term)->orWhere('mobile', 'like', $term))
+                ->orWhereHas('referrers.user', fn ($u) => $u->where('name', 'like', $term)->orWhere('mobile', 'like', $term));
         });
     }
 }

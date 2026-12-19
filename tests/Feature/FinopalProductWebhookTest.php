@@ -130,7 +130,7 @@ class FinopalProductWebhookTest extends TestCase
         $tx = FinopalTransaction::query()->findOrFail($res->json('id'));
         $this->assertSame('ghalebazar', $tx->product_type);
         $this->assertSame('GHALEBAZAR', $tx->product_code);
-        $this->assertSame('قالب بازار', \App\Support\ProductCatalog::label($tx->product_type));
+        $this->assertSame('قالب‌بازار | بازار تخصصی قالب‌های آماده وب‌سایت', \App\Support\ProductCatalog::label($tx->product_type));
         $this->assertNotNull($tx->product_sale_id);
         $this->assertGreaterThan(0, $res->json('commissions'));
     }
